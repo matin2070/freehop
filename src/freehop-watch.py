@@ -97,6 +97,7 @@ MAX_PER_HOUR = int(CFG("MAX_PER_HOUR", "6") or 6)
 MAX_PER_DAY = int(CFG("MAX_PER_DAY", "20") or 20)
 MAX_CONSEC_FAIL = int(CFG("MAX_CONSEC_FAIL", "3") or 3)
 PROXY_URL = f"http://{NS_IP}:{PROXY_PORT}"
+CONTAINER_MODE = os.environ.get("FREEHOP_CONTAINER") == "1"
 
 def log(msg):
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -242,6 +243,26 @@ def tunnel_dead():
     # still reaches the internet. A single-path failure (proxy process
     # down, one flaky endpoint) must not rotate, and no internet at all
     # must not rotate either. One retest guards against a blip.
+    if CONTAINER_MODE:
+        def check_container():
+            via_proxy = probe(["curl", "--noproxy", "", "-x", PROXY_URL, "-s", "-m", "10", "-o", "/dev/null", "-w", "%{http_code}", "https://www.google.com/"])
+            direct = probe(["curl", "--noproxy", "*", "-s", "-m", "10", "-o", "/dev/null", "-w", "%{http_code}", "https://www.google.com/"])
+            return via_proxy, direct
+
+        via_proxy, direct = check_container()
+        if via_proxy:
+            return False
+        if not direct:
+            log("no internet from container either, no rotate")
+            return False
+        time.sleep(5)
+        via_proxy2, direct2 = check_container()
+        if via_proxy2 or not direct2:
+            log("proxy recovered or container internet unavailable on retest, no rotate")
+            return False
+        log("proxy egress failed twice while direct internet works, rotating")
+        return True
+
     def check():
         inside = inside_ok()
         via_proxy = probe(["curl", "--noproxy", "", "-x", PROXY_URL, "-s", "-m", "10", "-o", "/dev/null", "-w", "%{http_code}", "https://www.google.com/"])
@@ -433,7 +454,7 @@ def main():
     if now - st.get("hour_start", 0) >= 3600:
         st["hour_count"] = 0; st["hour_start"] = now
     ensure_agent_alive()
-    mode = st.get("gateway_mode", "proxy")
+    mode = "proxy" if CONTAINER_MODE else st.get("gateway_mode", "proxy")
     if not force:
         reason = None
         limit_reason = False
@@ -445,12 +466,12 @@ def main():
                 reason = "gateway limit confirmed by endpoint probe (429 twice)"
                 limit_reason = True
             elif LAST_PROBE_STATUS == 200:
-                if mode == "proxy" and int(time.time()) - st.get("last_return_attempt", 0) >= RETURN_CHECK_MINS * 60 and int(time.time()) - st.get("mode_since", 0) >= RETURN_CHECK_MINS * 60:
+                if not CONTAINER_MODE and mode == "proxy" and int(time.time()) - st.get("last_return_attempt", 0) >= RETURN_CHECK_MINS * 60 and int(time.time()) - st.get("mode_since", 0) >= RETURN_CHECK_MINS * 60:
                     switch_to_direct(st)
                     mode = st.get("gateway_mode", "proxy")
                 log("gateway probe 200, healthy, no rotate")
                 return 0
-        elif mode == "proxy" and blind_return_due(st):
+        elif not CONTAINER_MODE and mode == "proxy" and blind_return_due(st):
             # No probe: return to direct blind. The next tick verifies
             # from the journal: a fresh 429 burst switches back to
             # proxy, so a bad return costs at most one tick on direct.

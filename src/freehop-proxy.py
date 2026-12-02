@@ -28,7 +28,10 @@ def load_upstream():
         if t in ("socks5", "http"):
             return (t, (str(d["host"]), int(d["port"])))
     except Exception:
-        pass
+        if os.environ.get("FREEHOP_CONTAINER") == "1":
+            return ("unavailable", None)
+    if os.environ.get("FREEHOP_CONTAINER") == "1":
+        return ("unavailable", None)
     return ("direct", None)
 
 def _recv_exact(s, n):
@@ -88,6 +91,8 @@ def connect_upstream(upstream, host, port, tunnel=False):
     # the absolute-URI request on a plain connection, and a SOCKS5
     # upstream gets the origin-form request on a tunnel to the target.
     kind, addr = upstream
+    if kind == "unavailable":
+        raise RuntimeError("configured upstream is unavailable")
     if kind == "socks5":
         return socks5_connect(addr[0], addr[1], host, port)
     if kind == "http":

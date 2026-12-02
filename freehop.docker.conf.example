@@ -1,0 +1,27 @@
+# Docker Compose configuration. Copy to freehop.docker.conf and edit.
+# This containerized deployment supports proxy-pool mode only.
+EGRESS_METHOD=proxy-pool
+PROXY_POOL=http://your-proxy.example:8080
+
+# Container listener and the address used by the rotate/watcher scripts.
+PROXY_PORT=18080
+NS_IP=127.0.0.1
+STATE_DIR=/var/lib/freehop
+PREFIX=/app
+
+# Optional gateway probe. Must print only the HTTP status code.
+# Example: PROBE_CMD="curl -s -o /dev/null -w '%{http_code}' https://your-gateway.example/health"
+# A gateway running on the Docker host can use host.docker.internal.
+PROBE_CMD=
+PROBE_CONFIRM_SECS=120
+WATCH_UNIT=
+
+# Rotate budget.
+MIN_INTERVAL_MIN=10
+MAX_PER_HOUR=6
+MAX_PER_DAY=20
+MAX_CONSEC_FAIL=3
+
+# Optional post-rotate hook and recovery test command.
+POST_ROTATE_HOOK=
+TEST_CMD=

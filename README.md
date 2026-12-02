@@ -90,6 +90,26 @@ sudo visudo -cf /etc/sudoers.d/freehop
 
 Note that `ip` is broad by necessity. Only install this on a machine you control.
 
+## Docker Compose
+
+The Compose deployment runs the forward proxy and periodic watcher in one
+container, without host systemd or privileged networking. It supports
+`EGRESS_METHOD=proxy-pool` only; set up a pool of your own upstream proxies.
+
+```bash
+cp freehop.docker.conf.example freehop.docker.conf
+# Edit PROXY_POOL in freehop.docker.conf first.
+docker compose up --build -d
+```
+
+The proxy listens on `127.0.0.1:18080` by default, and its rotation state is
+kept in a named volume. Point a gateway on the same host at
+`http://127.0.0.1:18080` using `HTTP_PROXY` and `HTTPS_PROXY`. To make it
+reachable from another host, change the published address in `compose.yaml`
+to a private interface address and firewall it appropriately: the proxy has
+no client authentication. The watcher can also rotate on a confirmed gateway
+429 when `PROBE_CMD` is configured in `freehop.docker.conf`.
+
 ## Configure
 
 Edit `~/.config/freehop/config`. The important knobs:
